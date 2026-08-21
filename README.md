@@ -1,10 +1,44 @@
 # Kulina Automation
 
-An always-on, guarded Kulina food-operations assistant for Alvin's physical
-iPhone 7. It uses the existing `ios-portal` service, a private Telegram channel,
-and the locally authenticated `codex exec` command for intent classification,
-questions, and semantic menu ranking. Read-only questions are memory-first:
-local SQLite observations are used unless Alvin explicitly requests a live read.
+> An always-on personal food-operations assistant that combines a physical iPhone,
+> Telegram, local memory, and AI—without treating AI output as permission to act.
+
+Kulina Automation manages a carefully guarded Kulina ordering workflow on a
+physical iPhone. It uses `ios-portal` for device control, a private Telegram
+channel for conversation and approvals, SQLite for durable local memory, and a
+locally authenticated Codex CLI for intent classification and semantic menu
+ranking.
+
+The project is designed around a simple principle: **AI can help understand and
+recommend, but only verified app state and explicit human confirmation can
+change an order.** Read-only questions are memory-first, so the phone stays
+idle unless a live read is explicitly requested.
+
+## What it does
+
+| Capability | How it works |
+| --- | --- |
+| 🤖 Conversational food assistant | Ask in English or Bahasa Indonesia about orders, menus, availability, transactions, and food preferences through Telegram. |
+| 🧠 Durable local memory | Stores structured Kulina observations in SQLite with coverage, provenance, timestamps, and completeness metadata. |
+| 📱 Live app verification | Opens and checks the physical Kulina app only for explicit live requests or tightly guarded mutations. |
+| 🍱 Personalised recommendations | Ranks available meals from verified menu data and paid-order history—without translating or altering canonical Indonesian menu names. |
+| ✅ Human-in-the-loop ordering | Generates an exact proposal; a short-lived, hash-bound Telegram `GO` is required before checkout. |
+| 🛡️ Fail-closed safety | Ambiguous screens, stale plans, uncertain mutations, missing labels, and payment mismatches stop the workflow and alert the owner. |
+
+## Architecture at a glance
+
+```text
+Telegram ──► intent & guardrails ──► local SQLite memory ──► response
+                   │                         ▲
+                   │ explicit live request   │ verified observations
+                   ▼                         │
+             physical iPhone ◄── ios-portal ─┘
+                   │
+                   └── proposal → exact `GO` → guarded checkout
+```
+
+The rest of this README documents the operating contract and deployment details
+that make those guarantees concrete.
 
 ## Safety contract
 
