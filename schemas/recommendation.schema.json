@@ -1,0 +1,27 @@
+{
+  "type": "object",
+  "properties": {
+    "days": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "date": {"type": "string"},
+          "primary_candidate_id": {"type": "string"},
+          "backup_candidate_id": {"type": "string"},
+          "reason": {"type": "string"}
+        },
+        "required": [
+          "date",
+          "primary_candidate_id",
+          "backup_candidate_id",
+          "reason"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["days"],
+  "additionalProperties": false
+}
+

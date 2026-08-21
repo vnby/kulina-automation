@@ -1,0 +1,31 @@
+timezone = "Asia/Jakarta"
+schedule_weekday = 4
+schedule_hour = 10
+schedule_minute = 0
+preflight_hour = 9
+preflight_minute = 45
+approval_ttl_hours = 24
+max_daily_price = 36000
+history_weeks = 12
+portal_url = "http://127.0.0.1:16643"
+kulina_bundle_id = "id.kulina.app"
+telegram_bot_username = "vinbiy_bot"
+worker_interval_seconds = 10
+telegram_long_poll_seconds = 20
+assistant_context_turns = 20
+assistant_context_days = 30
+live_snapshot_ttl_seconds = 120
+action_confirmation_ttl_minutes = 15
+codex_timeout_seconds = 180
+portal_retry_attempts = 5
+artifact_retention_days = 14
+live_ordering_enabled = false
+live_cancellation_enabled = false
+live_replacement_enabled = false
+# Keep false on a shared iPhone. ios-portal cannot reliably identify an app
+# brought forward manually, so automatic restoration could open the wrong app.
+restore_previous_app_after_reads = false
+
+# launchd does not inherit an interactive nvm shell. The installer writes the
+# currently authenticated Codex binary here.
+codex_binary = ""

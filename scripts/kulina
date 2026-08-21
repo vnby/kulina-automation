@@ -1,0 +1,6 @@
+#!/bin/zsh
+set -euo pipefail
+
+readonly PROJECT_DIR="${0:A:h:h}"
+export PYTHONPATH="$PROJECT_DIR/src"
+exec /opt/homebrew/bin/python3 -m kulina_automation.cli "$@"
