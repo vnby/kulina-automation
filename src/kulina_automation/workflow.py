@@ -28,6 +28,7 @@ from .assistant_formats import (
     transaction_payload,
     transactions_from_payload,
 )
+from .audit import audit
 from .assistant_intent import (
     IntentEnvelope,
     IntentName,
@@ -192,6 +193,7 @@ class Workflow:
         return healthy
 
     def collect(self, *, send: bool) -> Proposal | None:
+        audit("workflow.collect.started", send=send)
         target_dates = next_workweek(datetime.now(self.zone).date())
         scheduled_statuses = {"scheduled", "terjadwal", "paid", "dibayar"}
         candidates: dict[date, list[MenuCandidate]] = {}
@@ -238,6 +240,7 @@ class Workflow:
             item for item in missing if item in catalog_failures
         ]
         if blocking_failures:
+            audit("workflow.collect.failed", reason="menu_capture", missing_dates=[item.isoformat() for item in blocking_failures])
             raise RecommendationError(
                 "Live menu capture failed for missing order dates: "
                 + ", ".join(item.isoformat() for item in blocking_failures)
@@ -306,6 +309,7 @@ class Workflow:
             if coverage_warning:
                 answer += "\n\n" + coverage_warning
             self.telegram.send_message(answer)
+        audit("workflow.collect.completed", run_id=proposal.run_id if proposal else None)
         return proposal
 
     def _candidate_snapshot(
@@ -490,6 +494,7 @@ class Workflow:
         return True
 
     def _execute(self, run_id: str) -> None:
+        audit("workflow.checkout.started", run_id=run_id)
         proposal = self.store.proposal(run_id)
         proposal_dates = tuple(
             sorted(
@@ -510,6 +515,7 @@ class Workflow:
         try:
             selected, skipped, order_id = self.driver.execute_proposal(proposal)
         except Exception as error:
+            audit("workflow.checkout.failed", run_id=run_id, error=type(error).__name__)
             LOG.exception("Live execution failed")
             self._capture_failure(run_id)
             self._invalidate_action_memory(proposal_dates)
@@ -528,6 +534,7 @@ class Workflow:
         # execute_proposal returned a verified terminal result. From here onward,
         # bookkeeping failures must never cause a retry of a payment.
         self.store.update_run(run_id, "completed")
+        audit("workflow.checkout.completed", run_id=run_id, order_id=order_id or None, selected_count=len(selected), skipped_count=len(skipped))
         bookkeeping_errors: list[str] = []
         if order_id:
             try:
@@ -722,6 +729,7 @@ class Workflow:
         sent = 0
         while (outgoing := self.store.claim_outbox()) is not None:
             outbox_id = int(outgoing["outbox_id"])
+            audit("workflow.outbox.started", outbox_id=outbox_id, method=str(outgoing["method"]))
             try:
                 if outgoing["method"] != "send_message":
                     raise RuntimeError(
@@ -740,7 +748,9 @@ class Workflow:
                     projection=payload.get("projection"),
                 )
                 sent += 1
+                audit("workflow.outbox.completed", outbox_id=outbox_id, telegram_message_id=message_id)
             except Exception as error:
+                audit("workflow.outbox.failed", outbox_id=outbox_id, error=type(error).__name__)
                 attempts = int(outgoing.get("attempts", 1))
                 retry_at = datetime.now(timezone.utc) + timedelta(
                     seconds=min(60, 2 ** min(attempts, 5))
@@ -5050,13 +5060,16 @@ class Workflow:
         processed = 0
         while (claimed := self.store.claim_telegram_update()) is not None:
             update_id = int(claimed["update_id"])
+            audit("workflow.update.started", update_id=update_id, attempt=int(claimed.get("attempts", 1)))
             self._active_update_id = update_id
             self._active_reply_sequence = 0
             try:
                 if self._handle_update(claimed["update"]):
                     processed += 1
                 self.store.complete_telegram_update(update_id)
+                audit("workflow.update.completed", update_id=update_id)
             except Exception as error:
+                audit("workflow.update.failed", update_id=update_id, error=type(error).__name__)
                 attempts = int(claimed.get("attempts", 1))
                 delay = min(60, 2 ** min(attempts, 5))
                 retry_at = datetime.now(timezone.utc) + timedelta(seconds=delay)
@@ -5176,6 +5189,7 @@ class Workflow:
 
     def run_daemon(self) -> None:
         """Run the persistent assistant until launchd or the user stops it."""
+        audit("workflow.daemon.started")
         self.store.recover_processing_updates(
             max_attempts=TELEGRAM_UPDATE_MAX_ATTEMPTS
         )
@@ -5231,9 +5245,11 @@ class Workflow:
         finally:
             stop_event.set()
             wake_event.set()
+            audit("workflow.daemon.stopped")
 
     def scheduled_tick(self, *, process_telegram: bool = True) -> None:
         now = datetime.now(self.zone)
+        audit("workflow.scheduled_tick.started", process_telegram=process_telegram)
         self._prune_artifacts()
         date_key = now.date().isoformat()
         if (
@@ -5258,6 +5274,7 @@ class Workflow:
                 or datetime.fromisoformat(last_attempt) <= now - timedelta(minutes=5)
             )
             if attempt_due:
+                audit("workflow.scheduled_collection.started", date=date_key)
                 self.store.meta_set("last_collection_attempt", now.isoformat())
                 healthy = self.store.meta_get("last_preflight_ok") == date_key
                 if not healthy:
@@ -5266,7 +5283,9 @@ class Workflow:
                     try:
                         self.collect(send=True)
                         self.store.meta_set("last_scheduled_collection", date_key)
+                        audit("workflow.scheduled_collection.completed", date=date_key)
                     except Exception as error:
+                        audit("workflow.scheduled_collection.failed", date=date_key, error=type(error).__name__)
                         LOG.exception("Scheduled collection failed")
                         alert_key = f"collection_alert:{date_key}"
                         if self.store.meta_get(alert_key) is None:
@@ -5285,3 +5304,4 @@ class Workflow:
                 self._expire_if_needed(current)
         if process_telegram:
             self.process_updates()
+        audit("workflow.scheduled_tick.completed", process_telegram=process_telegram)

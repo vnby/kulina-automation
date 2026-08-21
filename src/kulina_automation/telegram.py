@@ -12,6 +12,7 @@ import urllib.parse
 import urllib.request
 
 from .assistant_formats import format_with_evidence
+from .audit import audit
 from .models import MenuCandidate, Proposal
 
 
@@ -347,13 +348,19 @@ class TelegramClient:
             data=urllib.parse.urlencode(data or {}).encode(),
             method="POST",
         )
+        started = datetime.now(timezone.utc)
+        # Record only method and result; never the bot token, message text, or chat ID.
+        audit("telegram.request.started", method=method)
         try:
             with urllib.request.urlopen(request, timeout=request_timeout) as response:
                 payload = json.load(response)
         except (urllib.error.URLError, TimeoutError) as error:
+            audit("telegram.request.failed", method=method, error=type(error).__name__)
             raise TelegramError(f"Telegram {method} unavailable") from error
         if not payload.get("ok"):
+            audit("telegram.request.failed", method=method, error="telegram_not_ok")
             raise TelegramError(f"Telegram {method} failed")
+        audit("telegram.request.succeeded", method=method, duration_ms=round((datetime.now(timezone.utc) - started).total_seconds() * 1000))
         return payload.get("result")
 
     def identity(self) -> dict[str, object]:

@@ -78,6 +78,10 @@ class Config:
     def portal_status_file(self) -> Path:
         return Path.home() / "Library/Application Support/ios-portal/status.json"
 
+    @property
+    def audit_log_file(self) -> Path:
+        return self.log_dir / "audit.jsonl"
+
     @classmethod
     def load(cls, path: Path | None = None) -> "Config":
         values: dict[str, object] = {}

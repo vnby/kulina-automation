@@ -20,6 +20,7 @@ from .a11y import (
     parse_menu_candidates,
     parse_transactions,
 )
+from .audit import audit
 from .config import Config
 from .checkout import parse_cart, parse_payment, parse_payment_success
 from .guardrails import (
@@ -68,18 +69,47 @@ class PortalClient:
             headers={"Content-Type": "application/json"} if body else {},
         )
         delay = 0.4
+        started = time.monotonic()
+        # Do not log payloads: they can contain accessibility geometry or user data.
+        audit("portal.request.started", method=method, path=path)
         for attempt in range(self.config.portal_retry_attempts):
             try:
                 with urllib.request.urlopen(request, timeout=30) as response:
-                    return json.load(response)
+                    result = json.load(response)
+                audit(
+                    "portal.request.succeeded",
+                    method=method,
+                    path=path,
+                    attempt=attempt + 1,
+                    duration_ms=round((time.monotonic() - started) * 1000),
+                )
+                return result
             except urllib.error.HTTPError as error:
                 if error.code not in (409, 503) or attempt + 1 >= self.config.portal_retry_attempts:
+                    audit(
+                        "portal.request.failed",
+                        method=method,
+                        path=path,
+                        attempt=attempt + 1,
+                        error=f"HTTP {error.code}",
+                        duration_ms=round((time.monotonic() - started) * 1000),
+                    )
                     raise PortalError(f"{method} {path} failed with HTTP {error.code}") from error
+                audit("portal.request.retrying", method=method, path=path, attempt=attempt + 1, error=f"HTTP {error.code}")
                 time.sleep(delay)
                 delay = min(delay * 2, 4)
             except (urllib.error.URLError, TimeoutError) as error:
                 if attempt + 1 >= self.config.portal_retry_attempts:
+                    audit(
+                        "portal.request.failed",
+                        method=method,
+                        path=path,
+                        attempt=attempt + 1,
+                        error=type(error).__name__,
+                        duration_ms=round((time.monotonic() - started) * 1000),
+                    )
                     raise PortalError(f"{method} {path} unavailable") from error
+                audit("portal.request.retrying", method=method, path=path, attempt=attempt + 1, error=type(error).__name__)
                 time.sleep(delay)
                 delay = min(delay * 2, 4)
         raise PortalError(f"{method} {path} exhausted retries")
@@ -129,13 +159,18 @@ class PortalClient:
         request = urllib.request.Request(
             self.config.portal_url + "/vision/screenshot", method="GET"
         )
+        started = time.monotonic()
+        audit("portal.screenshot.started")
         try:
             with urllib.request.urlopen(request, timeout=30) as response:
                 data = response.read()
         except (urllib.error.URLError, TimeoutError) as error:
+            audit("portal.screenshot.failed", error=type(error).__name__, duration_ms=round((time.monotonic() - started) * 1000))
             raise PortalError("Screenshot unavailable") from error
         if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+            audit("portal.screenshot.failed", error="invalid_png", duration_ms=round((time.monotonic() - started) * 1000))
             raise PortalError("Portal screenshot is not a PNG")
+        audit("portal.screenshot.succeeded", bytes=len(data), duration_ms=round((time.monotonic() - started) * 1000))
         return data
 
 

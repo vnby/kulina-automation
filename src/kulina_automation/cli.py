@@ -6,6 +6,7 @@ import logging
 import sys
 
 from .config import Config
+from .audit import configure_audit_log
 from .doctor import run_doctor
 from .store import Store
 from .workflow import WorkerLock, Workflow
@@ -29,6 +30,7 @@ def main(argv: list[str] | None = None) -> int:
     arguments = parser().parse_args(argv)
     config = Config.load()
     config.ensure_runtime_dirs()
+    configure_audit_log(config.audit_log_file)
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
